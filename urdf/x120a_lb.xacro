@@ -3,6 +3,11 @@
 
    <xacro:include filename="$(find fwdsrover_description)/urdf/materials.xacro"/>
    <xacro:include filename="$(find fwdsrover_description)/urdf/x120a_lb.gazebo"/>
+
+  <!-- OPTION lift -->
+   <xacro:property name="x120a_lb_lift_enabled" value="false"/>
+   <!-- <xacro:include filename="$(find vs_rover_options_description)/urdf/lift/lift_x120a_lb.xacro" /> -->
+
    <xacro:include filename="$(find fwdsrover_description)/urdf/x120a_lb.ros2_control.xacro"/>
  
   <!-- OPTION LRF TG30 -->

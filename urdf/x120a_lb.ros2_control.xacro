@@ -67,6 +67,22 @@
         <state_interface name="position"/>
         <state_interface name="velocity"/>
       </joint>
+
+      <xacro:if value="${x120a_lb_lift_enabled}">
+        <joint name="lift_joint">
+          <command_interface name="position"/>
+          <state_interface name="position"/>
+          <state_interface name="velocity"/>
+        </joint>
+        <joint name="counterweight_joint">
+          <!-- Gazebo Classic follows the lift command on this joint's downward axis. -->
+          <param name="mimic">lift_joint</param>
+          <param name="multiplier">1.0</param>
+          <command_interface name="position"/>
+          <state_interface name="position"/>
+          <state_interface name="velocity"/>
+        </joint>
+      </xacro:if>
     </ros2_control>
 
 </robot>

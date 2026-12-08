@@ -11,6 +11,9 @@
     wheel_velocity_controller:
       type: velocity_controllers/JointGroupVelocityController
 
+    lift_position_controller:
+      type: position_controllers/JointGroupPositionController
+
 
 steer_position_controller:
   ros__parameters:
@@ -37,4 +40,10 @@ wheel_velocity_controller:
       - velocity
 
     initial_value: 0.0
+
+
+lift_position_controller:
+  ros__parameters:
+    joints:
+      - lift_joint
 
