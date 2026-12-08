@@ -29,6 +29,8 @@
   </xacro:if>
   <!-- OPTION: Bumper -->
   <!-- <xacro:include filename="$(find vs_rover_options_description)/urdf/bumper/bumper_x120a_lb.xacro"/> -->
+  <!-- OPTION: Lift -->
+  <!-- <xacro:include filename="$(find vs_rover_options_description)/urdf/lift/lift_x120a_lb.xacro"/> -->
   <!-- A camera-stay model has not been supplied for this rover. -->
 
   <!-- Battery mass (kg) -->

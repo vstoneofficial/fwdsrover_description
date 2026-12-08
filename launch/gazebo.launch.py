@@ -56,6 +56,7 @@ def setup(context):
     package = get_package_share_directory('fwdsrover_description')
     options = get_package_share_directory('vs_rover_options_description')
     description = xacro.process_file(os.path.join(package, 'urdf', rover + '.xacro')).toxml()
+    model = ET.fromstring(description)
     gz = shutil.which('gz')
     partition = context.environment.get('GZ_PARTITION') or 'fwds_' + uuid.uuid4().hex
     # Separate sessions prevent terminal SIGINT from bypassing the drain phase.
@@ -68,9 +69,15 @@ def setup(context):
         # A second Shutdown cancels an active OpaqueCoroutine in Jazzy.
         return [] if context.is_shutdown else [Shutdown()]
 
+    server_args = ['-r', '-s', os.path.join(package, 'worlds', 'empty.sdf'),
+                   '--force-version', '8']
+    # Bullet Featherstone enforces the lift's prismatic mimic constraint.
+    if rover == 'x120a_lb' and model.find(
+            "joint[@name='counterweight_joint']/mimic[@joint='lift_joint']") is not None:
+        server_args += ['--physics-engine', 'gz-physics-bullet-featherstone-plugin']
+
     gazebo = GazeboProcess(
-        cmd=native_command + ['-r', '-s'] +
-            [os.path.join(package, 'worlds', 'empty.sdf'), '--force-version', '8'],
+        cmd=native_command + server_args,
         shell=False, name='gazebo', output='screen',
         on_exit=OpaqueFunction(function=shutdown_if_running))
     gui_actions = [GazeboProcess(
@@ -192,7 +199,6 @@ def setup(context):
     for prefix in ('front_left', 'front_right', 'back_right', 'back_left'):
         for kind in ('wheel', 'steering'):
             topics.append(f'/fwds/{prefix}_{kind}_joint/cmd_vel@std_msgs/msg/Float64]gz.msgs.Double')
-    model = ET.fromstring(description)
     bridge_remappings = []
     for sensor in model.findall('gazebo/sensor'):
         topic = sensor.findtext('topic')
