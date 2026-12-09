@@ -5,9 +5,16 @@
 </p>
 
 ## 準備
+
+```bash
+source /opt/ros/humble/setup.bash
+# ワークスペースの src フォルダーで実行
+git clone -b "$ROS_DISTRO" https://github.com/vstoneofficial/fwdsrover_description.git
+```
+
 ヴイストンの台車ロボットのオプションを表示する場合は、`vs_rover_options_description`というパッケージを`src`フォルダーにクローンしてください。（詳細は[こちら](https://github.com/vstoneofficial/vs_rover_options_description.git)を参照してください）
 ```bash
-git clone https://github.com/vstoneofficial/vs_rover_options_description.git
+git clone -b "$ROS_DISTRO" https://github.com/vstoneofficial/vs_rover_options_description.git
 ```
 1. 対応するオプション
    - LRF TG30
