@@ -17,8 +17,8 @@ Ubuntu 24.04にROS 2 Jazzyをインストールしてから、以下を実行し
 source "$(dpkg-query -L ros-jazzy-ros-workspace | awk '/\/setup\.bash$/ {print; exit}')"
 mkdir -p ~/ros2_ws/src
 cd ~/ros2_ws/src
-git clone --branch jazzy https://github.com/vstoneofficial/fwdsrover_description.git fwdsrover_description
-git clone --branch jazzy https://github.com/vstoneofficial/vs_rover_options_description.git vs_rover_options_description
+git clone -b "$ROS_DISTRO" https://github.com/vstoneofficial/fwdsrover_description.git fwdsrover_description
+git clone -b "$ROS_DISTRO" https://github.com/vstoneofficial/vs_rover_options_description.git vs_rover_options_description
 cd ~/ros2_ws
 rosdep install --from-paths src --ignore-src --rosdistro jazzy -y
 colcon build --symlink-install
