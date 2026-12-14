@@ -7,16 +7,31 @@
   <xacro:property name="suspension_friction" value="0.5"/>
   <xacro:property name="suspension_stroke" value="0.0135"/>
   <xacro:property name="suspension_force" value="793.8"/>
-  <!-- Actuator values from the selected Isaac USD, SI units. -->
+  <!-- X120A-LB WRC071 homing spans, measured at the steering joints on 2026-12-14 (degrees). -->
+  <xacro:property name="steering_travel_deg"
+                  value="${dict(front_left=341.0317687988281, front_right=340.7908020019531, back_left=341.0513000488281, back_right=342.5579528808594)}"/>
+  <!-- Drive limits from ROS2 firmware and actuator torques from Isaac USD, SI units. -->
   <xacro:property name="wheel_max_torque" value="18.0"/>
   <xacro:property name="wheel_max_velocity" value="25.8823529412"/>
-  <xacro:property name="wheel_max_acceleration" value="19.4117647059"/>
+  <xacro:property name="wheel_max_acceleration" value="14.117647058823527"/>
   <xacro:property name="wheel_drive_damping" value="1000.0"/>
   <xacro:property name="steering_max_torque" value="16.25"/>
-  <xacro:property name="steering_max_velocity" value="32.5436777449"/>
-  <xacro:property name="steering_max_acceleration" value="97.6310332346"/>
-  <xacro:property name="steering_drive_damping" value="1000.0"/>
-  <xacro:property name="steering_position_p_gain" value="12.56"/>
+  <xacro:property name="steering_max_velocity" value="10.471975512"/>
+  <xacro:property name="steering_max_acceleration" value="6.98131700798"/>
+  <!-- Gazebo explicit force drive, 1 ms physics. Reflect the three link
+       inertias and COM offsets onto the steering axis (kg m^2).
+       Match the implicit free-axis pole and reject constant load with a second identical pole. -->
+  <xacro:property name="steering_inertia" value="${0.0003836429 + 0.229*0.016887**2 + 0.00006435011 + 0.195*0.045266**2 + 0.005718281 + 3.0*(0.029125 - 0.027)**2}"/>
+  <!-- USD angular drive damping is per degree/s; joint velocities here are rad/s. -->
+  <xacro:property name="steering_damping_si" value="${1000.0 * 180.0 / pi}"/>
+  <xacro:property name="robot_steering_pi" value="${True}"/>
+  <xacro:property name="steering_dt" value="0.001"/>
+  <xacro:property name="steering_viscous" value="0.1"/>
+  <xacro:property name="steering_impedance" value="${steering_inertia / steering_dt}"/>
+  <xacro:property name="steering_pole" value="${steering_impedance / (steering_impedance + steering_viscous + steering_damping_si)}"/>
+  <xacro:property name="steering_drive_damping" value="${steering_impedance - (steering_impedance + steering_viscous) * steering_pole**2}"/>
+  <xacro:property name="steering_drive_i" value="${(steering_impedance + steering_viscous) * (1 - steering_pole)**2 / steering_dt}"/>
+  <xacro:property name="steering_position_p_gain" value="5.0"/>
 
    <xacro:include filename="$(find fwdsrover_description)/urdf/materials.xacro"/>
    <xacro:include filename="$(find fwdsrover_description)/urdf/actuators.xacro"/>
@@ -183,7 +198,7 @@
         <material name="silver"/>
       </visual>
       <collision>
-        <origin xyz="0 0 0.03"/>
+        <origin xyz="0 -0.044 -0.030"/>
         <geometry>
           <box size="${x} ${y} ${z}"/>
         </geometry>
@@ -195,14 +210,17 @@
   <!-- Joint macros -->
   <!-- ================================================= -->
 
-  <xacro:macro name="steering_joint" params="name parent child xyz rpy">
+  <xacro:macro name="steering_joint" params="corner name parent child xyz rpy">
     <joint name="${name}" type="revolute">
       <origin xyz="${xyz}" rpy="${rpy}"/>
       <axis xyz="0 0 1"/>
       <parent link="${parent}"/>
       <child link="${child}"/>
-      <limit lower="-6.28319" upper="6.28319" effort="${steering_max_torque}" velocity="${steering_max_velocity}"/>
-      <dynamics damping="0.1"/>
+      <!-- q increases around +Z while the servo reading decreases. -->
+      <xacro:property name="mount" value="${-45 if corner in ('front_left', 'back_right') else 45}"/>
+      <xacro:property name="travel" value="${steering_travel_deg[corner]}"/>
+      <limit lower="${radians(mount - travel/2)}" upper="${radians(mount + travel/2)}" effort="${steering_max_torque}" velocity="${steering_max_velocity}"/>
+      <dynamics damping="${steering_viscous}"/>
     </joint>
   </xacro:macro>
 
@@ -241,7 +259,7 @@
     <xacro:property name="joint_h" value="0.014"/>
 
     <xacro:property name="sus_m" value="0.195"/>
-    <xacro:property name="sus_x" value="0.05"/>
+    <xacro:property name="sus_x" value="0.054"/>
     <xacro:property name="sus_y" value="0.03"/>
     <xacro:property name="sus_z" value="0.06"/>
 
@@ -282,7 +300,7 @@
       </collision>
     </link>
 
-    <xacro:steering_joint
+    <xacro:steering_joint corner="${prefix}"
       name="${prefix}_steering_joint"
       parent="base_link"
       child="${prefix}_joint_1"

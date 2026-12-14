@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Four independent wheel units, configured exclusively by robot_description."""
+from ctypes import c_float
 import math
 import signal
 import xml.etree.ElementTree as ET
@@ -114,10 +115,81 @@ def slew(previous, target, acceleration, dt):
     return previous + max(-limit, min(limit, target-previous))
 
 
+# WRC071 uses single-precision degrees. Its LKT motor reports and accepts
+# hundredths of a motor degree, before the 6:1 and 1.625:1 reductions.
+def _f32(value):
+    return c_float(value).value
+
+
+def _lb_output(speed):
+    motor = _f32(_f32(math.degrees(speed)) * 1.625)
+    counts = int(_f32(_f32(motor * 100) * 6))
+    return math.radians(counts / 975.)
+
+
+def _lb_speed(goal, angle, old, gain, limit, acceleration, dt):
+    # Use the servo sign for the zero-error minimum. Retain the unquantized
+    # command for the next slew comparison, as in moveSteerPosV.
+    error = _f32(math.degrees(angle - goal))
+    speed = max(-math.degrees(limit), min(math.degrees(limit), _f32(error * gain)))
+    if abs(speed) < .01:
+        speed = .01 if speed >= 0 else -.01
+    prev = _f32(-math.degrees(old))
+    step = _f32(math.degrees(acceleration) * dt)
+    if abs(speed) > abs(prev) and abs(speed - prev) > step:
+        speed = prev + math.copysign(step, speed - prev)
+    return -math.radians(_f32(speed))
+
+
+def lb_targets(units, command, current, measured, previous):
+    """WRC071 RUN. Model order FL, FR, RR, RL. Speeds are physical m/s."""
+    vx, vy, yaw = command
+    angles, speeds = [], []
+    for i, unit in enumerate(units):
+        x, y = unit['pivot']
+        # Calibrated joint bounds are mount +/- half of the servo travel.
+        mount = (unit['upper'] + unit['lower']) / 2
+        center = (unit['upper'] - unit['lower']) / 2
+        if vx or vy:
+            dx, dy = vx - yaw*y, vy + yaw*x
+            speed = math.hypot(dx, dy)
+            servo = center + mount - math.atan2(dy, dx) % math.tau
+            while servo > math.radians(260):
+                servo -= math.pi
+                speed = -speed
+            while servo < math.radians(80):
+                servo += math.pi
+                speed = -speed
+            goal = center + mount - servo
+        else:
+            goal = mount if yaw else previous[i]
+            speed = yaw * math.hypot(x, y) * (-1 if y > 0 else 1)
+        angles.append(goal)
+        speeds.append(speed)
+    for i, goal in enumerate(angles):
+        error = abs(current[i] - goal)
+        if error > math.radians(20):
+            speeds = [0.] * 4
+        if abs(measured[i]) > .2 and error > math.radians(15):
+            angles[i] = current[i]
+            speeds = [0.] * 4
+    return angles, speeds
+
+
 class RoverTwistRelay(Node):
     def __init__(self):
         super().__init__('rover_twist_relay')
-        self.units = model_units(self.declare_parameter('robot_description', '').value)
+        description = self.declare_parameter('robot_description', '').value
+        self.units = model_units(description)
+        self.lb = ET.fromstring(description).get('name') == 'x120a_lb'
+        self.period = .05 if self.lb else .005
+        if self.lb:
+            self.velocities = {}
+            self.command_time = None
+            self.goals = None
+            self.last_angles = None
+            self.drive = [0.] * 4
+            self.measured = [0.] * 4
         self.positions = {}
         self.command = (0., 0., 0.)
         self.previous = {name: 0. for u in self.units for name in (u['steer'], u['wheel'])}
@@ -127,31 +199,69 @@ class RoverTwistRelay(Node):
         self.create_subscription(JointState, '/joint_states', self.state, 10)
         self.create_subscription(Twist, '/rover_twist', self.command_callback, 10)
         self.last_time = None
-        self.create_timer(.005, self.tick)
+        self.create_timer(self.period, self.tick)
 
     def state(self, msg):
         self.positions.update(zip(msg.name, msg.position))
+        if self.lb:
+            self.velocities.update(zip(msg.name, msg.velocity))
 
     def command_callback(self, msg):
         self.command = (msg.linear.x, msg.linear.y, msg.angular.z)
+        if self.lb:
+            self.command = tuple(int(v*1000)/1000 for v in self.command)
+            self.command_time = self.get_clock().now().nanoseconds
+
+    def lb_commands(self, current, now, dt):
+        # WRC071 suppresses implausible changes in measured wheel speeds.
+        for i, u in enumerate(self.units):
+            v = self.velocities[u['wheel']] * u['radius']
+            if abs(v - self.measured[i]) <= 3.:
+                self.measured[i] = v
+        # memCom2V precedes getSteerDeg. Only the motion interlocks use the
+        # previous sample. The position loop below uses the fresh sample.
+        self.goals, speeds = lb_targets(self.units, self.command, self.last_angles or current,
+                                        self.measured, self.goals or current)
+        self.last_angles = current
+        delta = [v - old for v, old in zip(speeds, self.drive)]
+        peak = max(map(abs, delta))
+        limit = self.units[0]['wheel_acceleration'] * self.units[0]['radius']
+        fraction = min(1., limit*dt/peak) if peak else 0.
+        self.drive = [old + d*fraction for old, d in zip(self.drive, delta)]
+        self.drive = [0. if t == 0 and abs(v) < .001 else v
+                      for t, v in zip(speeds, self.drive)]
+        if self.command_time is not None and now.nanoseconds-self.command_time >= 500000000:
+            self.command = (0., 0., 0.)
+        return [(a, v/u['radius']) for a, v, u in zip(self.goals, self.drive, self.units)]
 
     def tick(self):
         now = self.get_clock().now()
-        dt = (now.nanoseconds-self.last_time)/1e9 if self.last_time is not None else .005
+        dt = (now.nanoseconds-self.last_time)/1e9 if self.last_time is not None else self.period
         self.last_time = now.nanoseconds
         if dt <= 0 or not all(u['steer'] in self.positions for u in self.units):
             return
         current = [self.positions[u['steer']] for u in self.units]
-        targets = wheel_targets(self.units, *self.command, current)
+        if self.lb:
+            if not all(u['wheel'] in self.velocities for u in self.units):
+                return
+            targets = self.lb_commands(current, now, dt)
+        else:
+            targets = wheel_targets(self.units, *self.command, current)
         diagnostic = JointState()
         diagnostic.header.stamp = now.to_msg()
         for unit, position, (angle, speed) in zip(self.units, current, targets):
             steering = max(-unit['steer_speed'], min(unit['steer_speed'], (angle-position)*unit['position_gain']))
-            steering = slew(self.previous[unit['steer']], steering, unit['steer_acceleration'], dt)
-            speed = slew(self.previous[unit['wheel']], speed, unit['wheel_acceleration'], dt)
+            prev = self.previous[unit['steer']]
+            if self.lb:
+                steering = _lb_speed(angle, position, prev, unit['position_gain'],
+                                     unit['steer_speed'], unit['steer_acceleration'], dt)
+            else:
+                steering = slew(prev, steering, unit['steer_acceleration'], dt)
+                speed = slew(self.previous[unit['wheel']], speed, unit['wheel_acceleration'], dt)
             for name, velocity, target in ((unit['steer'], steering, angle), (unit['wheel'], speed, 0.)):
                 self.previous[name] = velocity
-                self.publishers_by_joint[name].publish(Float64(data=velocity))
+                output = _lb_output(velocity) if self.lb and name == unit['steer'] else velocity
+                self.publishers_by_joint[name].publish(Float64(data=output))
                 diagnostic.name.append(name)
                 diagnostic.position.append(target)
                 diagnostic.velocity.append(velocity)
