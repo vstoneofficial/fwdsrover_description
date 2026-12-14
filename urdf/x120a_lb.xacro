@@ -1,6 +1,18 @@
 <?xml version="1.0"?>
 <robot name="x120a_lb" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
+  <!-- X120A-LB WRC071 homing spans, measured at the steering joints on 2026-12-14 (degrees). -->
+  <xacro:property name="steering_travel_deg"
+                  value="${dict(front_left=341.0317687988281, front_right=340.7908020019531, back_left=341.0513000488281, back_right=342.5579528808594)}"/>
+  <!-- Drive limits from ROS2 firmware and actuator torques from Isaac USD, SI units. -->
+  <xacro:property name="wheel_max_torque" value="18.0"/>
+  <xacro:property name="wheel_max_velocity" value="25.8823529412"/>
+  <xacro:property name="wheel_max_acceleration" value="14.117647058823527"/>
+  <xacro:property name="steering_max_torque" value="16.25"/>
+  <xacro:property name="steering_max_velocity" value="10.471975512"/>
+  <xacro:property name="steering_max_acceleration" value="6.98131700798"/>
+  <xacro:property name="steering_position_p_gain" value="5.0"/>
+
    <xacro:include filename="$(find fwdsrover_description)/urdf/materials.xacro"/>
    <xacro:include filename="$(find fwdsrover_description)/urdf/x120a_lb.gazebo"/>
 
@@ -179,7 +191,7 @@
         <material name="silver"/>
       </visual>
       <collision>
-        <origin xyz="0 0 0.03"/>
+        <origin xyz="0 -0.044 -0.030"/>
         <geometry>
           <box size="${x} ${y} ${z}"/>
         </geometry>
@@ -191,13 +203,16 @@
   <!-- Joint macros -->
   <!-- ================================================= -->
 
-  <xacro:macro name="steering_joint" params="name parent child xyz rpy">
+  <xacro:macro name="steering_joint" params="corner name parent child xyz rpy">
     <joint name="${name}" type="revolute">
       <origin xyz="${xyz}" rpy="${rpy}"/>
       <axis xyz="0 0 1"/>
       <parent link="${parent}"/>
       <child link="${child}"/>
-      <limit lower="-6.28319" upper="6.28319" effort="2.2" velocity="28.27"/>
+      <!-- q increases around +Z while the servo reading decreases. -->
+      <xacro:property name="mount" value="${-45 if corner in ('front_left', 'back_right') else 45}"/>
+      <xacro:property name="travel" value="${steering_travel_deg[corner]}"/>
+      <limit lower="${radians(mount - travel/2)}" upper="${radians(mount + travel/2)}" effort="${steering_max_torque}" velocity="${steering_max_velocity}"/>
       <dynamics damping="0.1"/>
     </joint>
   </xacro:macro>
@@ -219,7 +234,7 @@
       <axis xyz="0 0 ${axis_z}"/>
       <parent link="${parent}"/>
       <child link="${child}"/>
-      <limit velocity="26.18" effort="18.0"/>
+      <limit velocity="${wheel_max_velocity}" effort="${wheel_max_torque}"/>
       <dynamics damping="0.3" friction="0.5"/>
     </joint>
   </xacro:macro>
@@ -237,7 +252,7 @@
     <xacro:property name="joint_h" value="0.014"/>
 
     <xacro:property name="sus_m" value="0.195"/>
-    <xacro:property name="sus_x" value="0.05"/>
+    <xacro:property name="sus_x" value="0.054"/>
     <xacro:property name="sus_y" value="0.03"/>
     <xacro:property name="sus_z" value="0.06"/>
 
@@ -278,7 +293,7 @@
       </collision>
     </link>
 
-    <xacro:steering_joint
+    <xacro:steering_joint corner="${prefix}"
       name="${prefix}_steering_joint"
       parent="base_link"
       child="${prefix}_joint_1"

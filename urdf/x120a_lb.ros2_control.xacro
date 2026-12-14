@@ -4,6 +4,9 @@
     <ros2_control name="x120a_system" type="system">
       <hardware>
         <plugin>gazebo_ros2_control/GazeboSystem</plugin>
+        <param name="steering_position_p_gain">${steering_position_p_gain}</param>
+        <param name="steering_max_acceleration">${steering_max_acceleration}</param>
+        <param name="wheel_max_acceleration">${wheel_max_acceleration}</param>
       </hardware>
 
       <joint name="front_left_steering_joint">
